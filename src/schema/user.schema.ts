@@ -1,0 +1,19 @@
+import { t } from "elysia"
+
+export const CreateUser = t.Object({
+  email: t.String({ format: 'email' }),
+  name: t.String({ minLength: 2 })
+})
+
+export const GetAllUsersQuery = t.Object({
+  first: t.Optional(t.Numeric()),
+  after: t.Optional(t.String()),
+  last: t.Optional(t.Numeric()),
+  before: t.Optional(t.String()),
+})
+
+export const GetUserByIdParams = t.Object({
+  id: t.Numeric()
+})
+
+export const UpdateUserDto = t.Partial(CreateUser)

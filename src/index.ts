@@ -1,7 +1,19 @@
-import { Elysia } from "elysia";
+import { Elysia } from 'elysia'
+import { cors } from '@elysiajs/cors'
+import { connectAll } from './libs'
+import { env } from '@config/env'
+import { errorHandler } from '@libs/error-handler'
+import { swaggerConfig } from '@libs/swagger/swagger'
+import { router } from './routes'
 
-const app = new Elysia().get("/", () => "Hello Elysia").listen(3000);
+await connectAll()
 
-console.log(
-  `🦊 Elysia is running at ${app.server?.hostname}:${app.server?.port}`
-);
+const app = new Elysia()
+  .use(cors())
+  .use(swaggerConfig)
+  .use(errorHandler)
+  .use(router)
+  .listen(env.PORT)
+
+console.log(`🦊 Elysia at http://localhost:${env.PORT}`)
+console.log(`📖 Swagger at http://localhost:${env.PORT}/docs`)
