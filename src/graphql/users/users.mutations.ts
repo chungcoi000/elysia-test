@@ -1,6 +1,6 @@
 export const USER_MUTATIONS = {
 	create: `
-    mutation CreateUser($input: input!) {
+    mutation CreateUser($input: CreateUserInput!) {
       createUser(input: $input) {
         user {
           id: rowId
@@ -14,8 +14,8 @@ export const USER_MUTATIONS = {
   `,
 
   update: `
-    mutation UpdateUser($rowId: Int!, $patch: UserPatch!) {
-      updateUserByRowId(input: { rowId: $rowId, patch: $patch }) {
+    mutation UpdateUser($rowId: Int!, $userPatch: UserPatch!) {
+      updateUserByRowId(input: { rowId: $rowId, userPatch: $userPatch }) {
         user {
           rowId
           email
@@ -31,7 +31,7 @@ export const USER_MUTATIONS = {
     mutation SoftDeleteUser($rowId: Int!) {
       updateUserByRowId(input: { 
         rowId: $rowId, 
-        patch: { deletedAt: "now()" }
+        userPatch: { deletedAt: "now()" }
       }) {
         user {
           rowId

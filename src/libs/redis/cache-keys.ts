@@ -10,4 +10,8 @@ export const CACHE_KEYS = {
     all: 'orders:all',
     byId: (id: number) => `orders:${id}`,
   },
+  rateLimit: {
+    byIp: (ip: string) => `rate_limit:${ip}`,
+    byUser: (userId: string) => `rate_limit:user:${userId}`,
+  }
 }

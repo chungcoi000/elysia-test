@@ -41,7 +41,7 @@ export const usersRepo = {
   async update(rowId: number, patch: Partial<Omit<User, 'rowId' | 'createdAt'>>): Promise<User> {
     const res = await gqlFetch<{ updateUserByRowId: { user: User } }>(
       USER_MUTATIONS.update,
-      { rowId, patch }
+      { rowId, userPatch: patch }
     )
     return res.updateUserByRowId.user
   },
