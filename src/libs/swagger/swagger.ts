@@ -9,8 +9,18 @@ export const swaggerConfig = swagger({
       description: 'REST API powered by Elysia + PostGraphile',
     },
     tags: [
+      { name: 'Auth', description: 'Authentication' },
       { name: 'Users', description: 'User management' },
       { name: 'Orders', description: 'Order management' },
     ],
+    components: {
+      securitySchemes: {
+        bearerAuth: {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'JWT',
+        }
+      }
+    }
   }
-})
+});

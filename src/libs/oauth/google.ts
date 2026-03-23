@@ -4,5 +4,5 @@ import { env } from '@config/env'
 export const google = new Google(
   env.GOOGLE_CLIENT_ID,
   env.GOOGLE_CLIENT_SECRET,
-  'http://localhost:3000/auth/google/callback'
+  'http://localhost:3000/api/auth/google/callback'
 )

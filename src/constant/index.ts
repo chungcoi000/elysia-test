@@ -24,5 +24,6 @@ export const ERROR_MESSAGE = {
   NOT_FOUND: 'Không tìm thấy dữ liệu',
   BAD_REQUEST: 'Yêu cầu không hợp lệ',
   TOO_MANY_REQUESTS: 'Quá giới hạn request, vui lòng thử lại sau',
-  EMAIL_ALREADY_EXISTS: 'Email này đã tồn tại'
+  EMAIL_ALREADY_EXISTS: 'Email này đã tồn tại',
+  INVALID_STATE: 'Trạng thái không tồn tại'
 } as const;
