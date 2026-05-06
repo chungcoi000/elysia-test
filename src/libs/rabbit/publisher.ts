@@ -1,4 +1,5 @@
 import { getRabbitChannel } from './rabbitmq'
+import { logger } from '@libs/logger'
 
 export async function publish(queue: string, message: object) {
   const ch = await getRabbitChannel()
@@ -8,5 +9,5 @@ export async function publish(queue: string, message: object) {
     Buffer.from(JSON.stringify(message)),
     { persistent: true }
   )
-  console.log(`📤 Published to ${queue}:`, message)
+  logger.log(`Published to ${queue}: ${JSON.stringify(message)}`, 'RabbitMQ')
 }

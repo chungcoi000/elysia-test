@@ -1,13 +1,14 @@
 import { testDBConnection } from './db'
 import { testRabbitConnection } from './rabbit/rabbitmq'
 import { testRedisConnection } from './redis/redis'
+import { logger } from '@libs/logger'
 
 export async function connectAll() {
-  console.log('🔌 Connecting to services...')
+  logger.log('Connecting to services...', 'Bootstrap')
   await Promise.all([
     testDBConnection(),
     testRedisConnection(),
     testRabbitConnection(),
   ])
-  console.log('🚀 All services connected!')
+  logger.log('All services connected!', 'Bootstrap')
 }

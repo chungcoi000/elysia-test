@@ -1,4 +1,5 @@
 import { getRabbitChannel } from './rabbitmq'
+import { logger } from '@libs/logger'
 
 type Handler = (message: any) => Promise<void>
 
@@ -7,7 +8,7 @@ export async function consume(queue: string, handler: Handler) {
   await ch.assertQueue(queue, { durable: true })
   ch.prefetch(1)
 
-  console.log(`👂 Listening on queue: ${queue}`)
+  logger.log(`Listening on queue: ${queue}`, 'RabbitMQ')
 
   ch.consume(queue, async (msg) => {
     if (!msg) return
@@ -16,7 +17,7 @@ export async function consume(queue: string, handler: Handler) {
       await handler(content)
       ch.ack(msg)
     } catch (err: any) {
-      console.error(`❌ Error processing message from ${queue}:`, err.message)
+      logger.error(`Error processing message from ${queue}: ${err.message}`, undefined, 'RabbitMQ')
       ch.nack(msg, false, false)
     }
   })

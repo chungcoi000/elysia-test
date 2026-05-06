@@ -1,9 +1,10 @@
 import type {} from "postgraphile"
 import { PostGraphileAmberPreset } from "postgraphile/presets/amber"
 import { makePgService } from "postgraphile/adaptors/pg"
+import { PostGraphileConnectionFilterPreset } from "postgraphile-plugin-connection-filter"
 
 const preset: GraphileConfig.Preset = {
-  extends: [PostGraphileAmberPreset],
+  extends: [PostGraphileAmberPreset, PostGraphileConnectionFilterPreset],
   pgServices: [
     makePgService({
       connectionString: process.env.DATABASE_URL!,

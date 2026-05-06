@@ -1,4 +1,9 @@
 export const CACHE_KEYS = {
+  auth: {
+    blacklist: (token: string) => `auth:blacklist:${token}`,
+    refresh: (userId: string) => `auth:refresh:${userId}`,
+    otpEmailChange: (userId: string) => `auth:otp:email-change:${userId}`,
+  },
   users: {
     all: 'users:all',
     byId: (id: number) => `users:${id}`,

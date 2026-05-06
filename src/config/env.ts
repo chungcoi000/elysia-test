@@ -1,7 +1,7 @@
 function required(key: string): string {
   const value = process.env[key]
   if (!value) {
-    console.error(`❌ Missing required env variable: ${key}`)
+    process.stderr.write(`Missing required env variable: ${key}\n`)
     process.exit(1)
   }
   return value
@@ -19,4 +19,9 @@ export const env = {
   GITHUB_CLIENT_ID: required('GITHUB_CLIENT_ID'),
   GITHUB_CLIENT_SECRET: required('GITHUB_CLIENT_SECRET'),
   JWT_SECRET: required('JWT_SECRET'),
+  SMTP_HOST: required('SMTP_HOST'),
+  SMTP_PORT: Number(process.env.SMTP_PORT) || 587,
+  SMTP_USER: required('SMTP_USER'),
+  SMTP_PASS: required('SMTP_PASS'),
+  SMTP_FROM: required('SMTP_FROM'),
 }

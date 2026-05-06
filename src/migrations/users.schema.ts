@@ -1,4 +1,4 @@
-import { pgTable, serial, varchar, timestamp } from 'drizzle-orm/pg-core'
+import { pgTable, serial, varchar, timestamp, index } from 'drizzle-orm/pg-core'
 
 export const users = pgTable('users', {
   id: serial('id').primaryKey(),
@@ -7,4 +7,6 @@ export const users = pgTable('users', {
   createdAt: timestamp('created_at').defaultNow(),
   deletedAt: timestamp('deleted_at'),
   updatedAt: timestamp('updated_at')
-})
+}, (t) => [
+  index('users_deleted_at_idx').on(t.deletedAt),
+])

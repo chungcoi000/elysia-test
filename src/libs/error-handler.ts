@@ -2,8 +2,6 @@ import type { Elysia } from 'elysia'
 
 export function errorHandler(app: Elysia) {
   return app.onError(({ error, code }: any) => {
-    console.error(`❌ [${code}]`, error.message)
-
     const errorMap: Record<string, { status: number; message: string }> = {
       NOT_FOUND: { status: 404, message: 'Not found' },
       VALIDATION: { status: 400, message: error.message },

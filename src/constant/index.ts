@@ -25,5 +25,7 @@ export const ERROR_MESSAGE = {
   BAD_REQUEST: 'Yêu cầu không hợp lệ',
   TOO_MANY_REQUESTS: 'Quá giới hạn request, vui lòng thử lại sau',
   EMAIL_ALREADY_EXISTS: 'Email này đã tồn tại',
-  INVALID_STATE: 'Trạng thái không tồn tại'
+  INVALID_STATE: 'Trạng thái không tồn tại',
+  OTP_INVALID: 'Mã OTP không hợp lệ hoặc đã hết hạn',
+  OTP_SENT: 'Mã OTP đã được gửi tới email mới',
 } as const;

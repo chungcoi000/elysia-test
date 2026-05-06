@@ -1,5 +1,6 @@
 import Redis from 'ioredis'
 import { env } from '@config/env'
+import { logger } from '@libs/logger'
 
 export const redis = new Redis(env.REDIS_URL, {
   maxRetriesPerRequest: null,
@@ -11,7 +12,7 @@ export async function deleteByPattern(pattern: string) {
   const keys = await redis.keys(pattern)
   if (keys.length) {
     await redis.del(keys)
-    console.log(`🗑️ Deleted ${keys.length} cache keys: ${pattern}`)
+    logger.log(`Deleted ${keys.length} cache keys: ${pattern}`, 'Redis')
   }
 }
 
@@ -20,15 +21,15 @@ export async function testRedisConnection(retries = 5, delay = 3000) {
     try {
       await redis.connect()
       const pong = await redis.ping()
-      console.log('✅ Redis connected:', pong)
+      logger.log(`Redis connected: ${pong}`, 'Redis')
       return
     } catch (err: any) {
-      console.error(`❌ Redis connection failed (attempt ${i}/${retries}):`, err.message)
+      logger.error(`Redis connection failed (attempt ${i}/${retries}): ${err.message}`, undefined, 'Redis')
       if (i === retries) {
-        console.error('🔴 Redis max retries reached. Exiting...')
+        logger.error('Redis max retries reached. Exiting...', undefined, 'Redis')
         process.exit(1)
       }
-      console.log(`⏳ Retrying in ${delay / 1000}s...`)
+      logger.log(`Retrying in ${delay / 1000}s...`, 'Redis')
       await Bun.sleep(delay)
     }
   }

@@ -17,3 +17,11 @@ export const GetUserByIdParams = t.Object({
 })
 
 export const UpdateUserDto = t.Partial(CreateUser)
+
+export const RequestEmailChangeDto = t.Object({
+  newEmail: t.String({ format: 'email' }),
+})
+
+export const VerifyEmailOtpDto = t.Object({
+  otp: t.String({ minLength: 6, maxLength: 6 }),
+})

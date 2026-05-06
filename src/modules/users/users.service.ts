@@ -1,11 +1,20 @@
 import { usersRepo } from '@graphql/users/users.repo'
 import { CACHE_KEYS } from '@libs/redis/cache-keys'
 import { deleteByPattern, redis } from '@libs/redis/redis'
+import { logger } from '@libs/logger'
 import { CACHE_TTL, ERROR_MESSAGE, ERROR_STATUS } from 'src/constant'
 import { PaginatedUsers, User } from './users.type'
 import { getAllParams } from '@libs/type/type'
 import { throwError } from '@libs/helper'
 import { publish, QUEUES } from '@libs/rabbit'
+import { sendMail } from '@libs/mailer/mailer'
+import { otpEmailChangeTemplate } from '@libs/mailer/template/otp'
+
+const OTP_TTL = 10 * 60 // 10 phút
+
+function generateOtp(): string {
+  return String(Math.floor(100000 + Math.random() * 900000))
+}
 
 export const usersService = {
   async findAll(query: getAllParams): Promise<PaginatedUsers> {
@@ -19,7 +28,7 @@ export const usersService = {
 
     const cached = await redis.get(cacheKey)
     if (cached) {
-      console.log(`🎯 Cache hit: ${cacheKey}`)
+      logger.debug(`Cache hit: ${cacheKey}`, 'UsersService')
       return JSON.parse(cached)
     }
 
@@ -93,6 +102,60 @@ export const usersService = {
       data: user,
       timestamp: new Date().toISOString(),
     })
+
+    return user
+  },
+
+  async requestEmailChange(userId: string, newEmail: string): Promise<{ message: string }> {
+    const existing = await usersRepo.findByEmail(newEmail).catch(() => null)
+    if (existing) throwError(
+      { statusCode: ERROR_STATUS.CONFLICT, message: ERROR_MESSAGE.EMAIL_ALREADY_EXISTS },
+      `Email ${newEmail} đã tồn tại`,
+    )
+
+    const otp = generateOtp()
+    await redis.set(
+      CACHE_KEYS.auth.otpEmailChange(userId),
+      JSON.stringify({ otp, newEmail }),
+      'EX',
+      OTP_TTL,
+    )
+
+    await sendMail({
+      to: newEmail,
+      subject: 'Xác nhận đổi email',
+      html: otpEmailChangeTemplate(otp),
+    })
+
+    return { message: ERROR_MESSAGE.OTP_SENT }
+  },
+
+  async verifyEmailChangeOtp(userId: string, currentEmail: string, otp: string): Promise<User> {
+    const raw = await redis.get(CACHE_KEYS.auth.otpEmailChange(userId))
+    if (!raw) throwError(
+      { statusCode: ERROR_STATUS.BAD_REQUEST, message: ERROR_MESSAGE.OTP_INVALID },
+      'OTP not found or expired',
+    )
+
+    const { otp: storedOtp, newEmail } = JSON.parse(raw!)
+    if (storedOtp !== otp) throwError(
+      { statusCode: ERROR_STATUS.BAD_REQUEST, message: ERROR_MESSAGE.OTP_INVALID },
+      'OTP mismatch',
+    )
+
+    const existing = await usersRepo.findByEmail(currentEmail)
+    if (!existing) throwError(
+      { statusCode: ERROR_STATUS.NOT_FOUND, message: ERROR_MESSAGE.USER_NOT_FOUND },
+      `User with email ${currentEmail} not found`,
+    )
+
+    const user = await usersRepo.update(existing!.id, { email: newEmail })
+
+    await Promise.all([
+      redis.del(CACHE_KEYS.auth.otpEmailChange(userId)),
+      redis.del(CACHE_KEYS.users.byId(existing!.id)),
+      deleteByPattern(CACHE_KEYS.users.paginatedPattern),
+    ])
 
     return user
   },

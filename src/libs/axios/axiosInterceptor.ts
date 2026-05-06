@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { env } from '@config/env'
+import { logger } from '@libs/logger'
 
 const GRAPHQL_URL = `http://localhost:${env.GRAPHQL_PORT}/graphql`
 
@@ -13,12 +14,12 @@ gqlClient.interceptors.request.use(
   (config) => {
     if (env.NODE_ENV === 'development') {
       const operation = config.data?.query?.trim().split('\n')[0]
-      console.log(`📤 GraphQL:`, operation)
+      logger.log(`GraphQL: ${operation}`, 'GraphQL')
     }
     return config
   },
   (error) => {
-    console.error('❌ Request error:', error.message)
+    logger.error(`Request error: ${error.message}`, undefined, 'GraphQL')
     return Promise.reject(error)
   }
 )
@@ -28,16 +29,16 @@ gqlClient.interceptors.response.use(
   (response) => {
     if (response.data.errors?.length) {
       const message = response.data.errors[0].message
-      console.error('❌ GraphQL error:', message)
+      logger.error(`GraphQL error: ${message}`, undefined, 'GraphQL')
       throw new Error(message)
     }
     return response
   },
   (error) => {
     if (error.response) {
-      console.error(`❌ HTTP ${error.response.status}:`, error.response.data)
+      logger.error(`HTTP ${error.response.status}: ${JSON.stringify(error.response.data)}`, undefined, 'GraphQL')
     } else {
-      console.error('❌ Network error:', error.message)
+      logger.error(`Network error: ${error.message}`, undefined, 'GraphQL')
     }
     return Promise.reject(error)
   }

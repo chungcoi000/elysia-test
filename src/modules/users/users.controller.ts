@@ -4,7 +4,9 @@ import {
   CreateUser,
   GetAllUsersQuery,
   GetUserByIdParams,
-	UpdateUserDto,
+  UpdateUserDto,
+  RequestEmailChangeDto,
+  VerifyEmailOtpDto,
 } from "src/schema/user.schema";
 
 export const usersController = new Elysia({ prefix: "/users", tags: ["Users"] })
@@ -33,4 +35,14 @@ export const usersController = new Elysia({ prefix: "/users", tags: ["Users"] })
   .delete('/:id', ({ params }) => usersService.softDelete(params.id), {
     params: GetUserByIdParams,
     detail: { summary: 'Soft delete user' }
+  })
+  .post('/me/email/request-change', ({ body, user }: any) =>
+    usersService.requestEmailChange(user.sub, body.newEmail), {
+    body: RequestEmailChangeDto,
+    detail: { summary: 'Request email change OTP' }
+  })
+  .post('/me/email/verify-otp', ({ body, user }: any) =>
+    usersService.verifyEmailChangeOtp(user.sub, user.email, body.otp), {
+    body: VerifyEmailOtpDto,
+    detail: { summary: 'Verify OTP to confirm email change' }
   });

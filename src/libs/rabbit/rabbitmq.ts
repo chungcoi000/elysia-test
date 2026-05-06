@@ -1,5 +1,6 @@
 import amqp from 'amqplib'
 import { env } from '../../config/env'
+import { logger } from '../logger'
 
 let channel: amqp.Channel | null = null
 
@@ -9,13 +10,13 @@ export async function getRabbitChannel() {
   channel = await conn.createChannel()
 
   conn.on('close', () => {
-    console.warn('⚠️ RabbitMQ disconnected, reconnecting...')
+    logger.warn('RabbitMQ disconnected, reconnecting...', 'RabbitMQ')
     channel = null
     setTimeout(getRabbitChannel, 3000)
   })
 
   conn.on('error', (err) => {
-    console.error('❌ RabbitMQ error:', err.message)
+    logger.error(`RabbitMQ error: ${err.message}`, undefined, 'RabbitMQ')
   })
 
   return channel
@@ -25,15 +26,15 @@ export async function testRabbitConnection(retries = 5, delay = 3000) {
   for (let i = 1; i <= retries; i++) {
     try {
       await getRabbitChannel()
-      console.log('✅ RabbitMQ connected')
+      logger.log('RabbitMQ connected', 'RabbitMQ')
       return
     } catch (err: any) {
-      console.error(`❌ RabbitMQ connection failed (attempt ${i}/${retries}):`, err.message)
+      logger.error(`RabbitMQ connection failed (attempt ${i}/${retries}): ${err.message}`, undefined, 'RabbitMQ')
       if (i === retries) {
-        console.error('🔴 RabbitMQ max retries reached. Exiting...')
+        logger.error('RabbitMQ max retries reached. Exiting...', undefined, 'RabbitMQ')
         process.exit(1)
       }
-      console.log(`⏳ Retrying in ${delay / 1000}s...`)
+      logger.log(`Retrying in ${delay / 1000}s...`, 'RabbitMQ')
       await Bun.sleep(delay)
     }
   }
