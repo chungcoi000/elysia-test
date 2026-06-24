@@ -4,8 +4,21 @@ import { generateState, generateCodeVerifier } from 'arctic'
 import axios from 'axios'
 import { redis } from '@libs/redis/redis'
 import { CACHE_KEYS } from '@libs/redis/cache-keys'
-import { throwError } from '@libs/helper'
+import { throwError, normalizeEmail } from '@libs/helper'
 import { ERROR_STATUS, ERROR_MESSAGE } from 'src/constant'
+import { usersRepo } from '@graphql/users/users.repo'
+import type {
+  AccessTokenPayload,
+  AuthResult,
+  AuthUserPayload,
+  GithubAuthUrl,
+  GoogleAuthUrl,
+  JwtSign,
+  JwtVerify,
+  OAuthUserProfile,
+  RefreshTokenPayload,
+  TokenPair,
+} from './auth.type'
 
 const ACCESS_TOKEN_TTL = 15 * 60        // 15 phút (giây)
 const REFRESH_TOKEN_TTL = 7 * 24 * 3600 // 7 ngày (giây)
@@ -14,7 +27,7 @@ function makeExp(ttlSeconds: number) {
   return Math.floor(Date.now() / 1000) + ttlSeconds
 }
 
-async function signTokenPair(sign: Function, payload: object) {
+async function signTokenPair(sign: JwtSign, payload: AuthUserPayload): Promise<TokenPair> {
   const base = { ...payload }
   const accessToken = await sign({ ...base, exp: makeExp(ACCESS_TOKEN_TTL) })
   const refreshToken = await sign({ ...base, exp: makeExp(REFRESH_TOKEN_TTL), type: 'refresh' })
@@ -22,47 +35,55 @@ async function signTokenPair(sign: Function, payload: object) {
 }
 
 export const authService = {
-  async getGoogleAuthUrl() {
+  async getGoogleAuthUrl(): Promise<GoogleAuthUrl> {
     const state = generateState()
     const codeVerifier = generateCodeVerifier()
     const url = google.createAuthorizationURL(state, codeVerifier, ['openid', 'email', 'profile'])
     return { state, codeVerifier, url: url.toString() }
   },
 
-  async handleGoogleCallback(code: string, codeVerifier: string, sign: Function) {
+  async handleGoogleCallback(code: string, codeVerifier: string, sign: JwtSign): Promise<AuthResult> {
     const tokens = await google.validateAuthorizationCode(code, codeVerifier)
 
-    const { data: userInfo } = await axios.get('https://www.googleapis.com/oauth2/v3/userinfo', {
+    const { data: userInfo } = await axios.get<OAuthUserProfile>('https://www.googleapis.com/oauth2/v3/userinfo', {
       headers: { Authorization: `Bearer ${tokens.accessToken()}` }
     })
 
-    const payload = { sub: userInfo.sub, email: userInfo.email, name: userInfo.name, provider: 'google' }
+    const email = normalizeEmail(userInfo.email)
+    const existing = await usersRepo.findByEmail(email).catch(() => null)
+    const dbUser = existing ?? await usersRepo.create({ email, name: userInfo.name })
+
+    const payload: AuthUserPayload = { sub: String(dbUser.id), email: dbUser.email, name: dbUser.name, provider: 'google' }
     const { accessToken, refreshToken } = await signTokenPair(sign, payload)
 
-    await redis.set(CACHE_KEYS.auth.refresh(userInfo.sub), refreshToken, 'EX', REFRESH_TOKEN_TTL)
+    await redis.set(CACHE_KEYS.auth.refresh(String(dbUser.id)), refreshToken, 'EX', REFRESH_TOKEN_TTL)
 
-    return { accessToken, refreshToken, user: userInfo }
+    return { accessToken, refreshToken, user: dbUser }
   },
 
-  async getGithubAuthUrl() {
+  async getGithubAuthUrl(): Promise<GithubAuthUrl> {
     const state = generateState()
     const url = github.createAuthorizationURL(state, ['user:email'])
     return { state, url: url.toString() }
   },
 
-  async handleGithubCallback(code: string, sign: Function) {
+  async handleGithubCallback(code: string, sign: JwtSign): Promise<AuthResult> {
     const tokens = await github.validateAuthorizationCode(code)
 
-    const { data: userInfo } = await axios.get('https://api.github.com/user', {
+    const { data: userInfo } = await axios.get<OAuthUserProfile>('https://api.github.com/user', {
       headers: { Authorization: `Bearer ${tokens.accessToken()}`, 'User-Agent': 'elysia-app' }
     })
 
-    const payload = { sub: String(userInfo.id), email: userInfo.email, name: userInfo.name, provider: 'github' }
+    const email = normalizeEmail(userInfo.email)
+    const existing = await usersRepo.findByEmail(email).catch(() => null)
+    const dbUser = existing ?? await usersRepo.create({ email, name: userInfo.name })
+
+    const payload: AuthUserPayload = { sub: String(dbUser.id), email: dbUser.email, name: dbUser.name, provider: 'github' }
     const { accessToken, refreshToken } = await signTokenPair(sign, payload)
 
-    await redis.set(CACHE_KEYS.auth.refresh(String(userInfo.id)), refreshToken, 'EX', REFRESH_TOKEN_TTL)
+    await redis.set(CACHE_KEYS.auth.refresh(String(dbUser.id)), refreshToken, 'EX', REFRESH_TOKEN_TTL)
 
-    return { accessToken, refreshToken, user: userInfo }
+    return { accessToken, refreshToken, user: dbUser }
   },
 
   async logout(accessToken: string, userId: string) {
@@ -72,8 +93,8 @@ export const authService = {
     ])
   },
 
-  async refresh(refreshToken: string, verify: Function, sign: Function) {
-    const payload = await verify(refreshToken)
+  async refresh(refreshToken: string, verify: JwtVerify, sign: JwtSign): Promise<TokenPair> {
+    const payload = await verify(refreshToken) as AccessTokenPayload | RefreshTokenPayload | null
     if (!payload || payload.type !== 'refresh') {
       return throwError(
         { statusCode: ERROR_STATUS.UNAUTHORIZED, message: ERROR_MESSAGE.TOKEN_INVALID },
@@ -89,7 +110,7 @@ export const authService = {
       )
     }
 
-    const newPayload = { sub: payload.sub, email: payload.email, name: payload.name, provider: payload.provider }
+    const newPayload: AuthUserPayload = { sub: payload.sub, email: payload.email, name: payload.name, provider: payload.provider }
     const { accessToken: newAccess, refreshToken: newRefresh } = await signTokenPair(sign, newPayload)
 
     await redis.set(CACHE_KEYS.auth.refresh(payload.sub), newRefresh, 'EX', REFRESH_TOKEN_TTL)
@@ -97,7 +118,7 @@ export const authService = {
     return { accessToken: newAccess, refreshToken: newRefresh }
   },
 
-  async getMe(token: string, verify: Function) {
+  async getMe(token: string, verify: JwtVerify): Promise<AccessTokenPayload | RefreshTokenPayload> {
     const payload = await verify(token)
     if (!payload) return throwError(
       { statusCode: ERROR_STATUS.UNAUTHORIZED, message: ERROR_MESSAGE.TOKEN_INVALID },

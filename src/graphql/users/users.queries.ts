@@ -4,10 +4,12 @@ export const USERS_QUERIES = {
       allUsers(first: $first, after: $after, last: $last, before: $before, filter: { deletedAt: { isNull: true } }) {
         totalCount
         nodes {
-          rowId
+          id: rowId
           email
           name
           createdAt
+          updatedAt
+          deletedAt
         }
         pageInfo {
           hasNextPage
@@ -20,12 +22,14 @@ export const USERS_QUERIES = {
   `,
 
   findById: `
-    query GetUser($id: Int!) {
-      userByRowId(rowId: $id) {
+    query GetUser($rowId: Int!) {
+      userByRowId(rowId: $rowId) {
         id: rowId
         email
         name
         createdAt
+        updatedAt
+        deletedAt
       }
     }
   `,
@@ -37,6 +41,8 @@ export const USERS_QUERIES = {
         email
         name
         createdAt
+        updatedAt
+        deletedAt
       }
     }
   `,

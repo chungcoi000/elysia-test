@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(docker volume *)",
+      "Bash(bun add *)",
+      "Bash(node -e \"const pkg = require\\('./node_modules/elysia-logger/package.json'\\); console.log\\(pkg.exports || pkg.main\\)\")",
+      "Bash(node -e \"const p = require\\('postgraphile-plugin-connection-filter'\\); console.log\\(Object.keys\\(p\\)\\)\")",
+      "Bash(node -e ' *)",
+      "Bash(xargs ls)"
+    ]
+  }
+}

@@ -11,3 +11,5 @@ export const throwError = (
     statusCode: errorConfig.statusCode,
   });
 };
+
+export const normalizeEmail = (email: string) => email.toLowerCase().trim()

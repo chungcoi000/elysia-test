@@ -1,7 +1,7 @@
 import { gqlFetch } from '@libs/axios/axiosInterceptor'
 import { USER_MUTATIONS } from './users.mutations'
 import { USERS_QUERIES } from './users.queries'
-import type { PaginatedUsers, User } from '@modules/users/users.type'
+import type { CreateUserInput, PaginatedUsers, UpdateUserInput, User } from '@modules/users/users.type'
 import { getAllParams, PageInfo } from '@libs/type/type'
 
 export const usersRepo = {
@@ -21,7 +21,7 @@ export const usersRepo = {
   },
 
   async findById(id: number): Promise<User> {
-    const res = await gqlFetch<{ userByRowId: User }>(USERS_QUERIES.findById, { id })
+    const res = await gqlFetch<{ userByRowId: User }>(USERS_QUERIES.findById, { rowId: id })
     return res.userByRowId
   },
 
@@ -30,7 +30,7 @@ export const usersRepo = {
     return res.userByEmail
   },
 
-  async create(input: { email: string; name: string }): Promise<User> {
+  async create(input: CreateUserInput): Promise<User> {
     const res = await gqlFetch<{ createUser: { user: User } }>(
       USER_MUTATIONS.create,
       { input: { user: input } }
@@ -38,7 +38,7 @@ export const usersRepo = {
     return res.createUser.user
   },
 
-  async update(rowId: number, patch: Partial<Omit<User, 'rowId' | 'createdAt'>>): Promise<User> {
+  async update(rowId: number, patch: UpdateUserInput): Promise<User> {
     const res = await gqlFetch<{ updateUserByRowId: { user: User } }>(
       USER_MUTATIONS.update,
       { rowId, userPatch: patch }
@@ -46,10 +46,10 @@ export const usersRepo = {
     return res.updateUserByRowId.user
   },
 
-  async softDelete(rowId: number): Promise<User> {
+  async softDelete(rowId: number, deletedAt: string): Promise<User> {
     const res = await gqlFetch<{ updateUserByRowId: { user: User } }>(
       USER_MUTATIONS.softDelete,
-      { rowId }
+      { rowId, deletedAt }
     )
     return res.updateUserByRowId.user
   }

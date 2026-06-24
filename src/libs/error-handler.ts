@@ -2,6 +2,10 @@ import type { Elysia } from 'elysia'
 
 export function errorHandler(app: Elysia) {
   return app.onError(({ error, code }: any) => {
+    if (error?.statusCode) {
+      return Response.json({ success: false, message: error.message }, { status: error.statusCode })
+    }
+
     const errorMap: Record<string, { status: number; message: string }> = {
       NOT_FOUND: { status: 404, message: 'Not found' },
       VALIDATION: { status: 400, message: error.message },

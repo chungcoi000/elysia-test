@@ -3,9 +3,18 @@ import { CACHE_KEYS } from '@libs/redis/cache-keys'
 import { deleteByPattern, redis } from '@libs/redis/redis'
 import { logger } from '@libs/logger'
 import { CACHE_TTL, ERROR_MESSAGE, ERROR_STATUS } from 'src/constant'
-import { PaginatedUsers, User } from './users.type'
+import type {
+  CreateUserInput,
+  EmailChangeOtpPayload,
+  PaginatedUsers,
+  UpdateUserInput,
+  User,
+  UsersCreatedEvent,
+  UsersDeletedEvent,
+  UsersUpdatedEvent,
+} from './users.type'
 import { getAllParams } from '@libs/type/type'
-import { throwError } from '@libs/helper'
+import { throwError, normalizeEmail } from '@libs/helper'
 import { publish, QUEUES } from '@libs/rabbit'
 import { sendMail } from '@libs/mailer/mailer'
 import { otpEmailChangeTemplate } from '@libs/mailer/template/otp'
@@ -24,7 +33,7 @@ export const usersService = {
       ...(query.last && { last: query.last }),
       ...(query.before && { before: query.before }),
     }
-    const cacheKey = `users:cursor:${JSON.stringify(variables)}`
+    const cacheKey = CACHE_KEYS.users.paginated(variables)
 
     const cached = await redis.get(cacheKey)
     if (cached) {
@@ -52,43 +61,45 @@ export const usersService = {
     return user
   },
 
-  async create(data: { email: string; name: string }): Promise<User> {
-    const existing = await usersRepo.findByEmail(data.email).catch(() => null)
+  async create(data: CreateUserInput): Promise<User> {
+    const normalized = { ...data, email: normalizeEmail(data.email) }
+    const existing = await usersRepo.findByEmail(normalized.email).catch(() => null)
 
     if (existing) throwError(
       { statusCode: ERROR_STATUS.CONFLICT, message: ERROR_MESSAGE.EMAIL_ALREADY_EXISTS },
-      `Email ${data.email} đã tồn tại`,
+      `Email ${normalized.email} đã tồn tại`,
     )
 
-    const user = await usersRepo.create(data)
+    const user = await usersRepo.create(normalized)
 
     await Promise.all([
       redis.del(CACHE_KEYS.users.all),
       deleteByPattern(CACHE_KEYS.users.paginatedPattern),
     ])
 
-    await publish(QUEUES.users.created, {
+    const event: UsersCreatedEvent = {
       event: 'users.created',
       data: user,
       timestamp: new Date().toISOString(),
-    })
+    }
+    await publish(QUEUES.users.created, event)
 
     return user
   },
 
-  async update(rowId: number, patch: Partial<Omit<User, 'rowId' | 'createdAt'>>): Promise<User> {
+  async update(rowId: number, patch: UpdateUserInput): Promise<User> {
     const existing = await this.findById(rowId)
-    if (!existing) throwError(
-      { statusCode: ERROR_STATUS.NOT_FOUND, message: ERROR_MESSAGE.USER_NOT_FOUND },
-      `Không tìm thấy user với id ${rowId}`,
-    )
 
-    const emailRes = await usersRepo.findByEmail(existing.email).catch(() => null)
-    
-    if (existing) throwError(
-      { statusCode: ERROR_STATUS.CONFLICT, message: ERROR_MESSAGE.EMAIL_ALREADY_EXISTS },
-      `Email ${emailRes} đã tồn tại`,
-    )
+    if (patch.email) {
+      patch.email = normalizeEmail(patch.email)
+      if (patch.email !== existing.email) {
+        const conflict = await usersRepo.findByEmail(patch.email).catch(() => null)
+        if (conflict) throwError(
+          { statusCode: ERROR_STATUS.CONFLICT, message: ERROR_MESSAGE.EMAIL_ALREADY_EXISTS },
+          `Email ${patch.email} đã tồn tại`,
+        )
+      }
+    }
 
     const user = await usersRepo.update(rowId, patch)
 
@@ -97,16 +108,18 @@ export const usersService = {
       deleteByPattern(CACHE_KEYS.users.paginatedPattern),
     ])
 
-    await publish(QUEUES.users.updated, {
+    const event: UsersUpdatedEvent = {
       event: 'users.updated',
       data: user,
       timestamp: new Date().toISOString(),
-    })
+    }
+    await publish(QUEUES.users.updated, event)
 
     return user
   },
 
   async requestEmailChange(userId: string, newEmail: string): Promise<{ message: string }> {
+    newEmail = normalizeEmail(newEmail)
     const existing = await usersRepo.findByEmail(newEmail).catch(() => null)
     if (existing) throwError(
       { statusCode: ERROR_STATUS.CONFLICT, message: ERROR_MESSAGE.EMAIL_ALREADY_EXISTS },
@@ -114,9 +127,10 @@ export const usersService = {
     )
 
     const otp = generateOtp()
+    const otpPayload: EmailChangeOtpPayload = { otp, newEmail }
     await redis.set(
       CACHE_KEYS.auth.otpEmailChange(userId),
-      JSON.stringify({ otp, newEmail }),
+      JSON.stringify(otpPayload),
       'EX',
       OTP_TTL,
     )
@@ -137,7 +151,7 @@ export const usersService = {
       'OTP not found or expired',
     )
 
-    const { otp: storedOtp, newEmail } = JSON.parse(raw!)
+    const { otp: storedOtp, newEmail } = JSON.parse(raw!) as EmailChangeOtpPayload
     if (storedOtp !== otp) throwError(
       { statusCode: ERROR_STATUS.BAD_REQUEST, message: ERROR_MESSAGE.OTP_INVALID },
       'OTP mismatch',
@@ -167,17 +181,18 @@ export const usersService = {
       `Không tìm thấy user với id ${rowId}`,
     )
 
-    await usersRepo.softDelete(rowId)
+    await usersRepo.softDelete(rowId, new Date().toISOString())
 
     await Promise.all([
       redis.del(CACHE_KEYS.users.byId(rowId)),
       deleteByPattern(CACHE_KEYS.users.paginatedPattern),
     ])
 
-    await publish(QUEUES.users.deleted, {
+    const event: UsersDeletedEvent = {
       event: 'users.deleted',
-      data: { rowId },
+      data: { id: rowId },
       timestamp: new Date().toISOString(),
-    })
+    }
+    await publish(QUEUES.users.deleted, event)
   },
 }

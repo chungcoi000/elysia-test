@@ -6,6 +6,10 @@
     "dev": "concurrently \"bun run --watch src/index.ts\" \"node --watch --experimental-strip-types graphql-server.ts\"",
     "dev:elysia": "bun run --watch src/index.ts",
     "dev:graphql": "node --watch --experimental-strip-types graphql-server.ts",
+    "typecheck": "bunx tsc -p tsconfig.json",
+    "test": "bun test",
+    "test:watch": "bun test --watch",
+    "check": "bun run typecheck && bun test",
     "generate": "bunx dotenv-cli -e .env -- drizzle-kit generate",
     "migrate": "bunx dotenv-cli -e .env -- drizzle-kit migrate"
   },
