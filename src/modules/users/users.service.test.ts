@@ -159,6 +159,27 @@ const { usersService } = await import('./users.service')
 mock.restore()
 
 describe('usersService', () => {
+  test('findAll with accented search normalizes and passes search to repo', async () => {
+    await usersService.findAll({ search: 'Nguyễn' })
+
+    expect(calls.findAll).toHaveLength(1)
+    expect(calls.findAll[0]).toMatchObject({ search: 'nguyen' })
+  })
+
+  test('findAll with plain search passes it through unchanged', async () => {
+    await usersService.findAll({ search: 'nguyen' })
+
+    expect(calls.findAll).toHaveLength(1)
+    expect(calls.findAll[0]).toMatchObject({ search: 'nguyen' })
+  })
+
+  test('findAll without search omits search from repo call', async () => {
+    await usersService.findAll({ first: 5 })
+
+    expect(calls.findAll).toHaveLength(1)
+    expect((calls.findAll[0] as any).search).toBeUndefined()
+  })
+
   test('findAll caches paginated results and reuses cached data', async () => {
     state.findAllResult = {
       data: [{ id: 1, email: 'alice@example.com', name: 'Alice', createdAt: '2024-01-01T00:00:00.000Z' }],

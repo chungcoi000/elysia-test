@@ -7,15 +7,18 @@ export interface AuthUserPayload {
   email: string
   name: string
   provider: AuthProvider
+  sessionId: string
 }
 
 export interface RefreshTokenPayload extends AuthUserPayload {
   type: 'refresh'
   exp?: number
+  jti: string
 }
 
 export interface AccessTokenPayload extends AuthUserPayload {
   exp?: number
+  jti: string
   type?: undefined
 }
 
@@ -42,6 +45,11 @@ export interface OAuthUserProfile {
 
 export interface AuthResult extends TokenPair {
   user: User
+}
+
+export interface SessionInfo {
+  sessionId: string
+  expiresAt: string
 }
 
 export type JwtVerifyResult = AccessTokenPayload | RefreshTokenPayload | false | null

@@ -70,6 +70,8 @@ describe('authMiddleware', () => {
       email: 'alice@example.com',
       name: 'Alice',
       provider: 'google',
+      sessionId: 'session-42',
+      jti: 'blacklisted-jti',
     })
     redisStore.set(`auth:blacklist:${token}`, '1')
 
@@ -104,6 +106,7 @@ describe('authMiddleware', () => {
       email: 'alice@example.com',
       name: 'Alice',
       provider: 'google',
+      sessionId: 'session-42',
       jti: 'unique-valid-token',
     })
 
@@ -119,6 +122,7 @@ describe('authMiddleware', () => {
         email: 'alice@example.com',
         name: 'Alice',
         provider: 'google',
+        sessionId: 'session-42',
         jti: 'unique-valid-token',
       },
       accessToken: token,

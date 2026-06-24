@@ -2,7 +2,7 @@ import { google } from '@libs/oauth/google'
 import { github } from '@libs/oauth/github'
 import { generateState, generateCodeVerifier } from 'arctic'
 import axios from 'axios'
-import { redis } from '@libs/redis/redis'
+import { deleteByPattern, getKeysTtl, redis } from '@libs/redis/redis'
 import { CACHE_KEYS } from '@libs/redis/cache-keys'
 import { throwError, normalizeEmail } from '@libs/helper'
 import { ERROR_STATUS, ERROR_MESSAGE } from 'src/constant'
@@ -17,11 +17,16 @@ import type {
   JwtVerify,
   OAuthUserProfile,
   RefreshTokenPayload,
+  SessionInfo,
   TokenPair,
 } from './auth.type'
 
 const ACCESS_TOKEN_TTL = 15 * 60        // 15 phút (giây)
 const REFRESH_TOKEN_TTL = 7 * 24 * 3600 // 7 ngày (giây)
+
+function createId() {
+  return crypto.randomUUID()
+}
 
 function makeExp(ttlSeconds: number) {
   return Math.floor(Date.now() / 1000) + ttlSeconds
@@ -29,9 +34,27 @@ function makeExp(ttlSeconds: number) {
 
 async function signTokenPair(sign: JwtSign, payload: AuthUserPayload): Promise<TokenPair> {
   const base = { ...payload }
-  const accessToken = await sign({ ...base, exp: makeExp(ACCESS_TOKEN_TTL) })
-  const refreshToken = await sign({ ...base, exp: makeExp(REFRESH_TOKEN_TTL), type: 'refresh' })
+  const accessToken = await sign({
+    ...base,
+    jti: createId(),
+    exp: makeExp(ACCESS_TOKEN_TTL),
+  })
+  const refreshToken = await sign({
+    ...base,
+    jti: createId(),
+    exp: makeExp(REFRESH_TOKEN_TTL),
+    type: 'refresh',
+  })
   return { accessToken, refreshToken }
+}
+
+async function storeRefreshSession(userId: string, sessionId: string, refreshToken: string) {
+  await redis.set(
+    CACHE_KEYS.auth.refreshSession(userId, sessionId),
+    refreshToken,
+    'EX',
+    REFRESH_TOKEN_TTL,
+  )
 }
 
 export const authService = {
@@ -53,10 +76,16 @@ export const authService = {
     const existing = await usersRepo.findByEmail(email).catch(() => null)
     const dbUser = existing ?? await usersRepo.create({ email, name: userInfo.name })
 
-    const payload: AuthUserPayload = { sub: String(dbUser.id), email: dbUser.email, name: dbUser.name, provider: 'google' }
+    const payload: AuthUserPayload = {
+      sub: String(dbUser.id),
+      email: dbUser.email,
+      name: dbUser.name,
+      provider: 'google',
+      sessionId: createId(),
+    }
     const { accessToken, refreshToken } = await signTokenPair(sign, payload)
 
-    await redis.set(CACHE_KEYS.auth.refresh(String(dbUser.id)), refreshToken, 'EX', REFRESH_TOKEN_TTL)
+    await storeRefreshSession(String(dbUser.id), payload.sessionId, refreshToken)
 
     return { accessToken, refreshToken, user: dbUser }
   },
@@ -78,31 +107,46 @@ export const authService = {
     const existing = await usersRepo.findByEmail(email).catch(() => null)
     const dbUser = existing ?? await usersRepo.create({ email, name: userInfo.name })
 
-    const payload: AuthUserPayload = { sub: String(dbUser.id), email: dbUser.email, name: dbUser.name, provider: 'github' }
+    const payload: AuthUserPayload = {
+      sub: String(dbUser.id),
+      email: dbUser.email,
+      name: dbUser.name,
+      provider: 'github',
+      sessionId: createId(),
+    }
     const { accessToken, refreshToken } = await signTokenPair(sign, payload)
 
-    await redis.set(CACHE_KEYS.auth.refresh(String(dbUser.id)), refreshToken, 'EX', REFRESH_TOKEN_TTL)
+    await storeRefreshSession(String(dbUser.id), payload.sessionId, refreshToken)
 
     return { accessToken, refreshToken, user: dbUser }
   },
 
-  async logout(accessToken: string, userId: string) {
+  async logout(accessToken: string, userId: string, sessionId: string) {
     await Promise.all([
       redis.set(CACHE_KEYS.auth.blacklist(accessToken), '1', 'EX', ACCESS_TOKEN_TTL),
-      redis.del(CACHE_KEYS.auth.refresh(userId)),
+      redis.del(CACHE_KEYS.auth.refreshSession(userId, sessionId)),
     ])
+  },
+
+  async logoutAllSessions(accessToken: string, userId: string) {
+    await Promise.all([
+      redis.set(CACHE_KEYS.auth.blacklist(accessToken), '1', 'EX', ACCESS_TOKEN_TTL),
+      deleteByPattern(CACHE_KEYS.auth.refreshSessionPattern(userId)),
+    ])
+
+    return { message: 'Logged out all sessions' }
   },
 
   async refresh(refreshToken: string, verify: JwtVerify, sign: JwtSign): Promise<TokenPair> {
     const payload = await verify(refreshToken) as AccessTokenPayload | RefreshTokenPayload | null
-    if (!payload || payload.type !== 'refresh') {
+    if (!payload || payload.type !== 'refresh' || !payload.sessionId) {
       return throwError(
         { statusCode: ERROR_STATUS.UNAUTHORIZED, message: ERROR_MESSAGE.TOKEN_INVALID },
         'Invalid refresh token'
       )
     }
 
-    const stored = await redis.get(CACHE_KEYS.auth.refresh(payload.sub))
+    const stored = await redis.get(CACHE_KEYS.auth.refreshSession(payload.sub, payload.sessionId))
     if (stored !== refreshToken) {
       return throwError(
         { statusCode: ERROR_STATUS.UNAUTHORIZED, message: ERROR_MESSAGE.TOKEN_INVALID },
@@ -110,10 +154,16 @@ export const authService = {
       )
     }
 
-    const newPayload: AuthUserPayload = { sub: payload.sub, email: payload.email, name: payload.name, provider: payload.provider }
+    const newPayload: AuthUserPayload = {
+      sub: payload.sub,
+      email: payload.email,
+      name: payload.name,
+      provider: payload.provider,
+      sessionId: payload.sessionId,
+    }
     const { accessToken: newAccess, refreshToken: newRefresh } = await signTokenPair(sign, newPayload)
 
-    await redis.set(CACHE_KEYS.auth.refresh(payload.sub), newRefresh, 'EX', REFRESH_TOKEN_TTL)
+    await storeRefreshSession(payload.sub, payload.sessionId, newRefresh)
 
     return { accessToken: newAccess, refreshToken: newRefresh }
   },
@@ -125,5 +175,30 @@ export const authService = {
       'Invalid token'
     )
     return payload
+  },
+
+  async listSessions(userId: string): Promise<SessionInfo[]> {
+    const entries = await getKeysTtl(CACHE_KEYS.auth.refreshSessionPattern(userId))
+    return entries
+      .filter(({ ttl }) => ttl > 0)
+      .map(({ key, ttl }) => ({
+        sessionId: key.split(':').pop()!,
+        expiresAt: new Date(Date.now() + ttl * 1000).toISOString(),
+      }))
+  },
+
+  async revokeSession(
+    userId: string,
+    sessionId: string,
+    currentSessionId: string,
+    accessToken: string,
+  ): Promise<void> {
+    const ops: Promise<unknown>[] = [
+      redis.del(CACHE_KEYS.auth.refreshSession(userId, sessionId)),
+    ]
+    if (sessionId === currentSessionId) {
+      ops.push(redis.set(CACHE_KEYS.auth.blacklist(accessToken), '1', 'EX', ACCESS_TOKEN_TTL))
+    }
+    await Promise.all(ops)
   },
 }

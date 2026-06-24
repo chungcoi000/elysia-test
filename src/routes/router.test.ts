@@ -7,13 +7,15 @@ const { default: jsonwebtoken } = await import('jsonwebtoken') as any
 const redisStore = new Map<string, string>()
 const calls = {
   getGoogleAuthUrl: 0,
-  logout: [] as Array<{ accessToken: string; userId: string }>,
+  logout: [] as Array<{ accessToken: string; userId: string; sessionId: string }>,
+  logoutAll: [] as Array<{ accessToken: string; userId: string }>,
   requestEmailChange: [] as Array<{ userId: string; newEmail: string }>,
 }
 
 function resetCalls() {
   calls.getGoogleAuthUrl = 0
   calls.logout.length = 0
+  calls.logoutAll.length = 0
   calls.requestEmailChange.length = 0
 }
 
@@ -32,6 +34,9 @@ mock.module('@libs/redis/redis', () => ({
   async deleteByPattern() {
     return
   },
+  async getKeysTtl() {
+    return []
+  },
 }))
 
 const routerModule = await import('./index')
@@ -45,6 +50,7 @@ mock.restore()
 const originalAuthService = {
   getGoogleAuthUrl: authService.getGoogleAuthUrl,
   logout: authService.logout,
+  logoutAllSessions: authService.logoutAllSessions,
 }
 
 const originalUsersService = {
@@ -64,9 +70,14 @@ beforeEach(() => {
     }
   }
 
-  authService.logout = async (accessToken: string, userId: string) => {
-    calls.logout.push({ accessToken, userId })
+  authService.logout = async (accessToken: string, userId: string, sessionId: string) => {
+    calls.logout.push({ accessToken, userId, sessionId })
     return { ok: true } as any
+  }
+
+  authService.logoutAllSessions = async (accessToken: string, userId: string) => {
+    calls.logoutAll.push({ accessToken, userId })
+    return { message: 'Logged out all sessions' } as any
   }
 
   usersService.requestEmailChange = async (userId: string, newEmail: string) => {
@@ -78,6 +89,7 @@ beforeEach(() => {
 afterEach(() => {
   authService.getGoogleAuthUrl = originalAuthService.getGoogleAuthUrl
   authService.logout = originalAuthService.logout
+  authService.logoutAllSessions = originalAuthService.logoutAllSessions
   usersService.requestEmailChange = originalUsersService.requestEmailChange
 })
 
@@ -112,6 +124,7 @@ describe('router', () => {
       email: 'alice@example.com',
       name: 'Alice',
       provider: 'google',
+      sessionId: 'session-42',
       jti: 'logout-token',
     })
 
@@ -122,7 +135,7 @@ describe('router', () => {
 
     expect(authorized.status).toBe(200)
     expect(await authorized.json()).toEqual({ ok: true })
-    expect(calls.logout).toEqual([{ accessToken: token, userId: '42' }])
+    expect(calls.logout).toEqual([{ accessToken: token, userId: '42', sessionId: 'session-42' }])
   })
 
   test('protects mounted users routes under /api/users', async () => {
@@ -140,6 +153,7 @@ describe('router', () => {
       email: 'alice@example.com',
       name: 'Alice',
       provider: 'google',
+      sessionId: 'session-42',
       jti: 'users-token',
     })
 
@@ -155,5 +169,26 @@ describe('router', () => {
     expect(authorized.status).toBe(200)
     expect(await authorized.json()).toEqual({ message: 'OTP sent' })
     expect(calls.requestEmailChange).toEqual([{ userId: '42', newEmail: 'next@example.com' }])
+  })
+
+  test('supports logout-all for all current user sessions', async () => {
+    const app = makeApp()
+    const token = makeToken({
+      sub: '42',
+      email: 'alice@example.com',
+      name: 'Alice',
+      provider: 'google',
+      sessionId: 'session-42',
+      jti: 'logout-all-token',
+    })
+
+    const res = await app.handle(new Request('http://localhost/api/auth/logout-all', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
+    }))
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ message: 'Logged out all sessions' })
+    expect(calls.logoutAll).toEqual([{ accessToken: token, userId: '42' }])
   })
 })

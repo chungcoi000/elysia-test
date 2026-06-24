@@ -14,7 +14,7 @@ import type {
   UsersUpdatedEvent,
 } from './users.type'
 import { getAllParams } from '@libs/type/type'
-import { throwError, normalizeEmail } from '@libs/helper'
+import { throwError, normalizeEmail, normalizeSearch } from '@libs/helper'
 import { publish, QUEUES } from '@libs/rabbit'
 import { sendMail } from '@libs/mailer/mailer'
 import { otpEmailChangeTemplate } from '@libs/mailer/template/otp'
@@ -27,11 +27,13 @@ function generateOtp(): string {
 
 export const usersService = {
   async findAll(query: getAllParams): Promise<PaginatedUsers> {
+    const search = query.search ? normalizeSearch(query.search) : undefined
     const variables = {
       first: query.first ?? 2,
       ...(query.after && { after: query.after }),
       ...(query.last && { last: query.last }),
       ...(query.before && { before: query.before }),
+      ...(search && { search }),
     }
     const cacheKey = CACHE_KEYS.users.paginated(variables)
 

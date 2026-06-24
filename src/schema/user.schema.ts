@@ -10,6 +10,7 @@ export const GetAllUsersQuery = t.Object({
   after: t.Optional(t.String()),
   last: t.Optional(t.Numeric()),
   before: t.Optional(t.String()),
+  search: t.Optional(t.String()),
 })
 
 export const GetUserByIdParams = t.Object({

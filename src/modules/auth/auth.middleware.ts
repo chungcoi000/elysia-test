@@ -22,7 +22,7 @@ export const authMiddleware = new Elysia({ name: 'auth-middleware' })
     )
 
     const payload = await jwt.verify(token)
-    if (!payload) return throwError(
+    if (!payload || !payload.sessionId) return throwError(
       { statusCode: ERROR_STATUS.UNAUTHORIZED, message: ERROR_MESSAGE.TOKEN_INVALID },
       'Invalid token'
     )

@@ -1,7 +1,16 @@
 export const USERS_QUERIES = {
   findAll: `
-    query GetAllUsers($first: Int, $after: Cursor, $last: Int, $before: Cursor) {
-      allUsers(first: $first, after: $after, last: $last, before: $before, filter: { deletedAt: { isNull: true } }) {
+    query GetAllUsers($first: Int, $after: Cursor, $last: Int, $before: Cursor, $search: String) {
+      allUsers(
+        first: $first, after: $after, last: $last, before: $before,
+        filter: {
+          deletedAt: { isNull: true }
+          or: [
+            { nameSearchable: { includesInsensitive: $search } }
+            { email: { includesInsensitive: $search } }
+          ]
+        }
+      ) {
         totalCount
         nodes {
           id: rowId

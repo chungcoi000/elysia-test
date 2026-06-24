@@ -4,10 +4,12 @@ import type { AccessTokenPayload, RefreshTokenPayload } from './auth.type'
 import type { User } from '@modules/users/users.type'
 
 const redisStore = new Map<string, string>()
+const redisTtlStore = new Map<string, number>()
 
 const calls = {
   redisGet: [] as string[],
   redisSet: [] as Array<unknown[]>,
+  deleteByPattern: [] as string[],
   sign: [] as any[],
   verify: [] as string[],
   findByEmail: [] as string[],
@@ -76,11 +78,22 @@ const redis = {
   },
 }
 
-async function deleteByPattern() {
-  return
+async function deleteByPattern(pattern: string) {
+  calls.deleteByPattern.push(pattern)
+  const prefix = pattern.replace('*', '')
+  for (const key of [...redisStore.keys()]) {
+    if (key.startsWith(prefix)) redisStore.delete(key)
+  }
 }
 
-mock.module('@libs/redis/redis', () => ({ redis, deleteByPattern }))
+async function getKeysTtl(pattern: string) {
+  const prefix = pattern.replace('*', '')
+  return [...redisStore.keys()]
+    .filter(k => k.startsWith(prefix))
+    .map(key => ({ key, ttl: redisTtlStore.get(key) ?? 600 }))
+}
+
+mock.module('@libs/redis/redis', () => ({ redis, deleteByPattern, getKeysTtl }))
 mock.module('@graphql/users/users.repo', () => ({
   usersRepo: {
     async findByEmail(email: string) {
@@ -96,6 +109,7 @@ mock.module('@graphql/users/users.repo', () => ({
 
 beforeEach(() => {
   redisStore.clear()
+  redisTtlStore.clear()
   resetCalls()
   resetState()
 })
@@ -217,7 +231,9 @@ describe('authService', () => {
       refreshToken: 'refresh-google',
       user: state.createResult,
     })
-    expect(redisStore.get(CACHE_KEYS.auth.refresh('11'))).toBe('refresh-google')
+    const refreshPayload = calls.sign[1]
+    expect(refreshPayload.sessionId).toBeDefined()
+    expect(redisStore.get(CACHE_KEYS.auth.refreshSession('11', refreshPayload.sessionId))).toBe('refresh-google')
   })
 
   test('handleGithubCallback reuses existing user and does not create a duplicate', async () => {
@@ -256,7 +272,9 @@ describe('authService', () => {
       refreshToken: 'refresh-github',
       user: state.findByEmailResult,
     })
-    expect(redisStore.get(CACHE_KEYS.auth.refresh('7'))).toBe('refresh-github')
+    const refreshPayload = calls.sign[1]
+    expect(refreshPayload.sessionId).toBeDefined()
+    expect(redisStore.get(CACHE_KEYS.auth.refreshSession('7', refreshPayload.sessionId))).toBe('refresh-github')
   })
 
   test('refresh rotates tokens and stores the new refresh token', async () => {
@@ -268,6 +286,8 @@ describe('authService', () => {
         email: 'alice@example.com',
         name: 'Alice',
         provider: 'google',
+        sessionId: 'session-42',
+        jti: 'refresh-jti',
         type: 'refresh',
       }
       return payload
@@ -278,7 +298,7 @@ describe('authService', () => {
     }
 
     state.signResponses = ['access-new', 'refresh-new']
-    redisStore.set(CACHE_KEYS.auth.refresh('42'), refreshToken)
+    redisStore.set(CACHE_KEYS.auth.refreshSession('42', 'session-42'), refreshToken)
 
     const result = await authService.refresh(refreshToken, verify, sign)
 
@@ -288,8 +308,9 @@ describe('authService', () => {
     })
     expect(calls.verify).toEqual([refreshToken])
     expect(calls.sign).toHaveLength(2)
+    expect(calls.sign[0]).toMatchObject({ sessionId: 'session-42' })
     expect(calls.sign[1]).toMatchObject({ type: 'refresh' })
-    expect(redisStore.get(CACHE_KEYS.auth.refresh('42'))).toBe('refresh-new')
+    expect(redisStore.get(CACHE_KEYS.auth.refreshSession('42', 'session-42'))).toBe('refresh-new')
   })
 
   test('refresh rejects revoked refresh tokens', async () => {
@@ -299,12 +320,14 @@ describe('authService', () => {
         email: 'alice@example.com',
         name: 'Alice',
         provider: 'google',
+        sessionId: 'session-42',
+        jti: 'refresh-jti',
         type: 'refresh',
       }
       return payload
     }
 
-    redisStore.set(CACHE_KEYS.auth.refresh('42'), 'other-refresh-token')
+    redisStore.set(CACHE_KEYS.auth.refreshSession('42', 'session-42'), 'other-refresh-token')
 
     await expect(authService.refresh('refresh-old', verify, async () => 'unused')).rejects.toThrow(
       'Refresh token revoked',
@@ -318,6 +341,8 @@ describe('authService', () => {
         email: 'alice@example.com',
         name: 'Alice',
         provider: 'google',
+        sessionId: 'session-42',
+        jti: 'access-jti',
       }
       return payload
     }
@@ -328,12 +353,27 @@ describe('authService', () => {
   })
 
   test('logout blacklists access token and removes active refresh token', async () => {
-    redisStore.set(CACHE_KEYS.auth.refresh('42'), 'refresh-token')
+    redisStore.set(CACHE_KEYS.auth.refreshSession('42', 'session-42'), 'refresh-token')
 
-    await authService.logout('access-token', '42')
+    await authService.logout('access-token', '42', 'session-42')
 
     expect(redisStore.get(CACHE_KEYS.auth.blacklist('access-token'))).toBe('1')
-    expect(redisStore.has(CACHE_KEYS.auth.refresh('42'))).toBe(false)
+    expect(redisStore.has(CACHE_KEYS.auth.refreshSession('42', 'session-42'))).toBe(false)
+  })
+
+  test('logoutAllSessions blacklists access token and removes every refresh session for user', async () => {
+    redisStore.set(CACHE_KEYS.auth.refreshSession('42', 'session-a'), 'refresh-a')
+    redisStore.set(CACHE_KEYS.auth.refreshSession('42', 'session-b'), 'refresh-b')
+    redisStore.set(CACHE_KEYS.auth.refreshSession('99', 'session-c'), 'refresh-c')
+
+    const result = await authService.logoutAllSessions('access-token', '42')
+
+    expect(result).toEqual({ message: 'Logged out all sessions' })
+    expect(redisStore.get(CACHE_KEYS.auth.blacklist('access-token'))).toBe('1')
+    expect(calls.deleteByPattern).toEqual([CACHE_KEYS.auth.refreshSessionPattern('42')])
+    expect(redisStore.has(CACHE_KEYS.auth.refreshSession('42', 'session-a'))).toBe(false)
+    expect(redisStore.has(CACHE_KEYS.auth.refreshSession('42', 'session-b'))).toBe(false)
+    expect(redisStore.has(CACHE_KEYS.auth.refreshSession('99', 'session-c'))).toBe(true)
   })
 
   test('getMe returns payload for valid token and throws for invalid token', async () => {
@@ -342,9 +382,65 @@ describe('authService', () => {
       email: 'alice@example.com',
       name: 'Alice',
       provider: 'google',
+      sessionId: 'session-42',
+      jti: 'access-jti',
     }
 
     await expect(authService.getMe('token-valid', async () => validPayload)).resolves.toEqual(validPayload)
     await expect(authService.getMe('token-invalid', async () => null)).rejects.toThrow('Invalid token')
+  })
+
+  test('listSessions returns all active sessions with expiresAt', async () => {
+    redisStore.set(CACHE_KEYS.auth.refreshSession('42', 'session-a'), 'refresh-a')
+    redisStore.set(CACHE_KEYS.auth.refreshSession('42', 'session-b'), 'refresh-b')
+    redisTtlStore.set(CACHE_KEYS.auth.refreshSession('42', 'session-a'), 300)
+    redisTtlStore.set(CACHE_KEYS.auth.refreshSession('42', 'session-b'), 600)
+
+    const result = await authService.listSessions('42')
+
+    expect(result).toHaveLength(2)
+    const sessionIds = result.map(s => s.sessionId).sort()
+    expect(sessionIds).toEqual(['session-a', 'session-b'])
+    for (const s of result) {
+      expect(typeof s.expiresAt).toBe('string')
+      expect(new Date(s.expiresAt).getTime()).toBeGreaterThan(Date.now())
+    }
+  })
+
+  test('listSessions excludes sessions with expired TTL', async () => {
+    redisStore.set(CACHE_KEYS.auth.refreshSession('42', 'session-alive'), 'refresh-alive')
+    redisStore.set(CACHE_KEYS.auth.refreshSession('42', 'session-dead'), 'refresh-dead')
+    redisTtlStore.set(CACHE_KEYS.auth.refreshSession('42', 'session-alive'), 300)
+    redisTtlStore.set(CACHE_KEYS.auth.refreshSession('42', 'session-dead'), -1)
+
+    const result = await authService.listSessions('42')
+
+    expect(result).toHaveLength(1)
+    expect(result[0].sessionId).toBe('session-alive')
+  })
+
+  test('listSessions returns empty array when user has no sessions', async () => {
+    const result = await authService.listSessions('42')
+    expect(result).toEqual([])
+  })
+
+  test('revokeSession removes the target session without blacklisting when it is not the current session', async () => {
+    redisStore.set(CACHE_KEYS.auth.refreshSession('42', 'session-other'), 'refresh-other')
+    redisStore.set(CACHE_KEYS.auth.refreshSession('42', 'session-current'), 'refresh-current')
+
+    await authService.revokeSession('42', 'session-other', 'session-current', 'access-token')
+
+    expect(redisStore.has(CACHE_KEYS.auth.refreshSession('42', 'session-other'))).toBe(false)
+    expect(redisStore.has(CACHE_KEYS.auth.refreshSession('42', 'session-current'))).toBe(true)
+    expect(redisStore.has(CACHE_KEYS.auth.blacklist('access-token'))).toBe(false)
+  })
+
+  test('revokeSession removes current session and blacklists access token when sessionId matches', async () => {
+    redisStore.set(CACHE_KEYS.auth.refreshSession('42', 'session-current'), 'refresh-current')
+
+    await authService.revokeSession('42', 'session-current', 'session-current', 'access-token')
+
+    expect(redisStore.has(CACHE_KEYS.auth.refreshSession('42', 'session-current'))).toBe(false)
+    expect(redisStore.get(CACHE_KEYS.auth.blacklist('access-token'))).toBe('1')
   })
 })

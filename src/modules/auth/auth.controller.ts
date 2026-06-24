@@ -19,6 +19,8 @@ const authUserSchema = t.Object({
   email: t.String({ format: 'email' }),
   name: t.String(),
   provider: t.Union([t.Literal('google'), t.Literal('github')]),
+  sessionId: t.String(),
+  jti: t.String(),
   exp: t.Optional(t.Number()),
   type: t.Optional(t.Literal('refresh')),
 })
@@ -26,6 +28,15 @@ const authUserSchema = t.Object({
 const tokenPairSchema = t.Object({
   accessToken: t.String(),
   refreshToken: t.String(),
+})
+
+const messageSchema = t.Object({
+  message: t.String(),
+})
+
+const sessionInfoSchema = t.Object({
+  sessionId: t.String(),
+  expiresAt: t.String(),
 })
 
 const authResultSchema = t.Object({
@@ -129,8 +140,23 @@ const protectedAuthController = new Elysia({ prefix: '/auth', tags: ['Auth'] })
     response: { 200: authUserSchema },
   })
   .post('/logout', ({ user, accessToken }) =>
-    authService.logout(accessToken, user.sub), {
+    authService.logout(accessToken, user.sub, user.sessionId), {
     detail: { summary: 'Logout current session' },
+  })
+  .post('/logout-all', ({ user, accessToken }) =>
+    authService.logoutAllSessions(accessToken, user.sub), {
+    detail: { summary: 'Logout all sessions' },
+    response: { 200: messageSchema },
+  })
+  .get('/sessions', ({ user }) =>
+    authService.listSessions(user.sub), {
+    detail: { summary: 'List all active sessions' },
+    response: { 200: t.Array(sessionInfoSchema) },
+  })
+  .delete('/sessions/:sessionId', ({ user, accessToken, params }) =>
+    authService.revokeSession(user.sub, params.sessionId, user.sessionId, accessToken), {
+    detail: { summary: 'Revoke a specific session' },
+    params: t.Object({ sessionId: t.String() }),
   })
 
 export const authController = new Elysia()

@@ -44,3 +44,4 @@ package-lock.json
 # Memory / session notes (local only)
 memory/
 *.md
+.claude

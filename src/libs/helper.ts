@@ -13,3 +13,11 @@ export const throwError = (
 };
 
 export const normalizeEmail = (email: string) => email.toLowerCase().trim()
+
+export function normalizeSearch(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .replace(/[đĐ]/g, (c) => c === 'đ' ? 'd' : 'D')
+    .toLowerCase()
+}

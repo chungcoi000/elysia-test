@@ -16,6 +16,13 @@ export async function deleteByPattern(pattern: string) {
   }
 }
 
+export async function getKeysTtl(pattern: string): Promise<Array<{ key: string; ttl: number }>> {
+  const keys = await redis.keys(pattern)
+  if (!keys.length) return []
+  const ttls = await Promise.all(keys.map(k => redis.ttl(k)))
+  return keys.map((key, i) => ({ key, ttl: ttls[i] }))
+}
+
 export async function testRedisConnection(retries = 5, delay = 3000) {
   for (let i = 1; i <= retries; i++) {
     try {

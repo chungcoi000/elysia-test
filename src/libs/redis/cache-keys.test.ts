@@ -4,7 +4,8 @@ import { CACHE_KEYS } from './cache-keys'
 describe('CACHE_KEYS', () => {
   test('builds stable auth keys', () => {
     expect(CACHE_KEYS.auth.blacklist('token-123')).toBe('auth:blacklist:token-123')
-    expect(CACHE_KEYS.auth.refresh('42')).toBe('auth:refresh:42')
+    expect(CACHE_KEYS.auth.refreshSession('42', 'session-1')).toBe('auth:refresh:42:session-1')
+    expect(CACHE_KEYS.auth.refreshSessionPattern('42')).toBe('auth:refresh:42:*')
     expect(CACHE_KEYS.auth.otpEmailChange('42')).toBe('auth:otp:email-change:42')
   })
 

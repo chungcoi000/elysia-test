@@ -10,4 +10,5 @@ export interface getAllParams {
   after?: string
   last?: number
   before?: string
+  search?: string
 }
