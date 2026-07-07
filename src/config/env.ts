@@ -24,4 +24,7 @@ export const env = {
   SMTP_USER: required('SMTP_USER'),
   SMTP_PASS: required('SMTP_PASS'),
   SMTP_FROM: required('SMTP_FROM'),
+  STRINGEE_API_KEY_SID: required('STRINGEE_API_KEY_SID'),
+  STRINGEE_API_KEY_SECRET: required('STRINGEE_API_KEY_SECRET'),
+  STRINGEE_BRANDNAME: required('STRINGEE_BRANDNAME'),
 }

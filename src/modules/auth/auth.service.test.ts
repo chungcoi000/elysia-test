@@ -313,7 +313,26 @@ describe('authService', () => {
     expect(redisStore.get(CACHE_KEYS.auth.refreshSession('42', 'session-42'))).toBe('refresh-new')
   })
 
-  test('refresh rejects revoked refresh tokens', async () => {
+  test('refresh rejects when the session was already logged out', async () => {
+    const verify = async () => {
+      const payload: RefreshTokenPayload = {
+        sub: '42',
+        email: 'alice@example.com',
+        name: 'Alice',
+        provider: 'google',
+        sessionId: 'session-42',
+        jti: 'refresh-jti',
+        type: 'refresh',
+      }
+      return payload
+    }
+
+    await expect(authService.refresh('refresh-old', verify, async () => 'unused')).rejects.toThrow(
+      'Refresh token revoked',
+    )
+  })
+
+  test('refresh detects reuse of an already-rotated refresh token and revokes every session', async () => {
     const verify = async () => {
       const payload: RefreshTokenPayload = {
         sub: '42',
@@ -328,10 +347,14 @@ describe('authService', () => {
     }
 
     redisStore.set(CACHE_KEYS.auth.refreshSession('42', 'session-42'), 'other-refresh-token')
+    redisStore.set(CACHE_KEYS.auth.refreshSession('42', 'session-other'), 'refresh-other')
 
     await expect(authService.refresh('refresh-old', verify, async () => 'unused')).rejects.toThrow(
-      'Refresh token revoked',
+      'Refresh token reuse detected, all sessions revoked',
     )
+    expect(calls.deleteByPattern).toEqual([CACHE_KEYS.auth.refreshSessionPattern('42')])
+    expect(redisStore.has(CACHE_KEYS.auth.refreshSession('42', 'session-42'))).toBe(false)
+    expect(redisStore.has(CACHE_KEYS.auth.refreshSession('42', 'session-other'))).toBe(false)
   })
 
   test('refresh rejects payloads that are not refresh tokens', async () => {

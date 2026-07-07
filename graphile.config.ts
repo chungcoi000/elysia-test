@@ -14,7 +14,9 @@ const preset: GraphileConfig.Preset = {
   grafserv: {
     graphiql: process.env.NODE_ENV === "development",
   },
-  connectionFilterComputedColumns: true,
+  schema: {
+    connectionFilterComputedColumns: true,
+  },
 }
 
 export default preset

@@ -4,6 +4,7 @@ export const CACHE_KEYS = {
     refreshSession: (userId: string, sessionId: string) => `auth:refresh:${userId}:${sessionId}`,
     refreshSessionPattern: (userId: string) => `auth:refresh:${userId}:*`,
     otpEmailChange: (userId: string) => `auth:otp:email-change:${userId}`,
+    otpPhoneChange: (userId: string) => `auth:otp:phone-change:${userId}`,
   },
   users: {
     all: 'users:all',

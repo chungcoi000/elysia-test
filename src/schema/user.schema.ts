@@ -26,3 +26,11 @@ export const RequestEmailChangeDto = t.Object({
 export const VerifyEmailOtpDto = t.Object({
   otp: t.String({ minLength: 6, maxLength: 6 }),
 })
+
+export const RequestPhoneChangeDto = t.Object({
+  newPhone: t.String({ pattern: '^\\+[1-9]\\d{6,14}$' }),
+})
+
+export const VerifyPhoneOtpDto = t.Object({
+  otp: t.String({ minLength: 6, maxLength: 6 }),
+})

@@ -147,7 +147,15 @@ export const authService = {
     }
 
     const stored = await redis.get(CACHE_KEYS.auth.refreshSession(payload.sub, payload.sessionId))
-    if (stored !== refreshToken) {
+    if (stored && stored !== refreshToken) {
+      // Refresh token đã bị rotate trước đó nhưng vẫn bị dùng lại -> nghi ngờ bị đánh cắp, thu hồi toàn bộ session của user
+      await deleteByPattern(CACHE_KEYS.auth.refreshSessionPattern(payload.sub))
+      return throwError(
+        { statusCode: ERROR_STATUS.UNAUTHORIZED, message: ERROR_MESSAGE.TOKEN_INVALID },
+        'Refresh token reuse detected, all sessions revoked'
+      )
+    }
+    if (!stored) {
       return throwError(
         { statusCode: ERROR_STATUS.UNAUTHORIZED, message: ERROR_MESSAGE.TOKEN_INVALID },
         'Refresh token revoked'

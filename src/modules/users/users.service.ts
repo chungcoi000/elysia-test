@@ -7,6 +7,7 @@ import type {
   CreateUserInput,
   EmailChangeOtpPayload,
   PaginatedUsers,
+  PhoneChangeOtpPayload,
   UpdateUserInput,
   User,
   UsersCreatedEvent,
@@ -18,6 +19,7 @@ import { throwError, normalizeEmail, normalizeSearch } from '@libs/helper'
 import { publish, QUEUES } from '@libs/rabbit'
 import { sendMail } from '@libs/mailer/mailer'
 import { otpEmailChangeTemplate } from '@libs/mailer/template/otp'
+import { sendSms } from '@libs/sms/stringee'
 
 const OTP_TTL = 10 * 60 // 10 phút
 
@@ -170,6 +172,51 @@ export const usersService = {
     await Promise.all([
       redis.del(CACHE_KEYS.auth.otpEmailChange(userId)),
       redis.del(CACHE_KEYS.users.byId(existing!.id)),
+      deleteByPattern(CACHE_KEYS.users.paginatedPattern),
+    ])
+
+    return user
+  },
+
+  async requestPhoneChange(userId: string, newPhone: string): Promise<{ message: string }> {
+    const existing = await usersRepo.findByPhone(newPhone).catch(() => null)
+    if (existing) throwError(
+      { statusCode: ERROR_STATUS.CONFLICT, message: ERROR_MESSAGE.PHONE_ALREADY_EXISTS },
+      `Số điện thoại ${newPhone} đã tồn tại`,
+    )
+
+    const otp = generateOtp()
+    const otpPayload: PhoneChangeOtpPayload = { otp, newPhone }
+    await redis.set(
+      CACHE_KEYS.auth.otpPhoneChange(userId),
+      JSON.stringify(otpPayload),
+      'EX',
+      OTP_TTL,
+    )
+
+    await sendSms(newPhone, `Ma OTP cua ban la ${otp}. Ma co hieu luc trong 10 phut.`)
+
+    return { message: ERROR_MESSAGE.OTP_SENT_SMS }
+  },
+
+  async verifyPhoneChangeOtp(userId: string, otp: string): Promise<User> {
+    const raw = await redis.get(CACHE_KEYS.auth.otpPhoneChange(userId))
+    if (!raw) throwError(
+      { statusCode: ERROR_STATUS.BAD_REQUEST, message: ERROR_MESSAGE.OTP_INVALID },
+      'OTP not found or expired',
+    )
+
+    const { otp: storedOtp, newPhone } = JSON.parse(raw!) as PhoneChangeOtpPayload
+    if (storedOtp !== otp) throwError(
+      { statusCode: ERROR_STATUS.BAD_REQUEST, message: ERROR_MESSAGE.OTP_INVALID },
+      'OTP mismatch',
+    )
+
+    const user = await usersRepo.update(Number(userId), { phone: newPhone })
+
+    await Promise.all([
+      redis.del(CACHE_KEYS.auth.otpPhoneChange(userId)),
+      redis.del(CACHE_KEYS.users.byId(Number(userId))),
       deleteByPattern(CACHE_KEYS.users.paginatedPattern),
     ])
 

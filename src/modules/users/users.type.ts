@@ -4,6 +4,7 @@ export interface User {
   id: number
   email: string
   name: string
+  phone?: string | null
   createdAt: string
   updatedAt?: string | null
   deletedAt?: string | null
@@ -33,6 +34,19 @@ export interface VerifyEmailOtpInput {
 export interface EmailChangeOtpPayload {
   otp: string
   newEmail: string
+}
+
+export interface RequestPhoneChangeInput {
+  newPhone: string
+}
+
+export interface PhoneChangeOtpPayload {
+  otp: string
+  newPhone: string
+}
+
+export interface VerifyPhoneOtpInput {
+  otp: string
 }
 
 export interface UsersCreatedEvent {

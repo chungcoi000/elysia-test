@@ -30,6 +30,11 @@ export const usersRepo = {
     return res.userByEmail
   },
 
+  async findByPhone(phone: string): Promise<User> {
+    const res = await gqlFetch<{ userByPhone: User }>(USERS_QUERIES.findByPhone, { phone })
+    return res.userByPhone
+  },
+
   async create(input: CreateUserInput): Promise<User> {
     const res = await gqlFetch<{ createUser: { user: User } }>(
       USER_MUTATIONS.create,

@@ -16,6 +16,7 @@ export const USERS_QUERIES = {
           id: rowId
           email
           name
+          phone
           createdAt
           updatedAt
           deletedAt
@@ -36,6 +37,7 @@ export const USERS_QUERIES = {
         id: rowId
         email
         name
+        phone
         createdAt
         updatedAt
         deletedAt
@@ -49,6 +51,21 @@ export const USERS_QUERIES = {
         id: rowId
         email
         name
+        phone
+        createdAt
+        updatedAt
+        deletedAt
+      }
+    }
+  `,
+
+  findByPhone: `
+    query GetUserByPhone($phone: String!) {
+      userByPhone(phone: $phone) {
+        id: rowId
+        email
+        name
+        phone
         createdAt
         updatedAt
         deletedAt

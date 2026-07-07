@@ -8,12 +8,15 @@ import {
   UpdateUserDto,
   RequestEmailChangeDto,
   VerifyEmailOtpDto,
+  RequestPhoneChangeDto,
+  VerifyPhoneOtpDto,
 } from "src/schema/user.schema";
 
 const userSchema = t.Object({
   id: t.Number(),
   email: t.String({ format: 'email' }),
   name: t.String(),
+  phone: t.Optional(t.Nullable(t.String())),
   createdAt: t.String(),
   updatedAt: t.Optional(t.Nullable(t.String())),
   deletedAt: t.Optional(t.Nullable(t.String())),
@@ -76,5 +79,17 @@ export const usersController = new Elysia({ prefix: "/users", tags: ["Users"] })
     usersService.verifyEmailChangeOtp(user.sub, user.email, body.otp), {
     body: VerifyEmailOtpDto,
     detail: { summary: 'Verify OTP to confirm email change' },
+    response: { 200: userSchema },
+  })
+  .post('/me/phone/request-change', ({ body, user }) =>
+    usersService.requestPhoneChange(user.sub, body.newPhone), {
+    body: RequestPhoneChangeDto,
+    detail: { summary: 'Request phone change OTP via SMS' },
+    response: { 200: messageSchema },
+  })
+  .post('/me/phone/verify-otp', ({ body, user }) =>
+    usersService.verifyPhoneChangeOtp(user.sub, body.otp), {
+    body: VerifyPhoneOtpDto,
+    detail: { summary: 'Verify OTP to confirm phone change' },
     response: { 200: userSchema },
   });

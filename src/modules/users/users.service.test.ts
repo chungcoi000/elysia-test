@@ -9,6 +9,7 @@ const calls = {
   findAll: [] as Array<object>,
   findById: [] as number[],
   findByEmail: [] as string[],
+  findByPhone: [] as string[],
   create: [] as CreateUserInput[],
   update: [] as Array<{ rowId: number; patch: UpdateUserInput }>,
   softDelete: [] as Array<{ rowId: number; deletedAt: string }>,
@@ -17,6 +18,7 @@ const calls = {
   deleteByPattern: [] as string[],
   publish: [] as Array<{ queue: string; message: any }>,
   sendMail: [] as Array<{ to: string; subject: string; html: string }>,
+  sendSms: [] as Array<{ to: string; text: string }>,
 }
 
 const state = {
@@ -32,6 +34,7 @@ const state = {
   },
   findByIdResult: null as User | null,
   findByEmailResult: null as User | null,
+  findByPhoneResult: null as User | null,
   createResult: null as User | null,
   updateResult: null as User | null,
   softDeleteResult: null as User | null,
@@ -56,6 +59,7 @@ function resetState() {
   }
   state.findByIdResult = null
   state.findByEmailResult = null
+  state.findByPhoneResult = null
   state.createResult = null
   state.updateResult = null
   state.softDeleteResult = null
@@ -73,6 +77,10 @@ const usersRepo = {
   async findByEmail(email: string) {
     calls.findByEmail.push(email)
     return state.findByEmailResult
+  },
+  async findByPhone(phone: string) {
+    calls.findByPhone.push(phone)
+    return state.findByPhoneResult
   },
   async create(input: CreateUserInput) {
     calls.create.push(input)
@@ -125,6 +133,10 @@ async function sendMail(message: { to: string; subject: string; html: string }) 
   calls.sendMail.push(message)
 }
 
+async function sendSms(to: string, text: string) {
+  calls.sendSms.push({ to, text })
+}
+
 const QUEUES = {
   users: {
     created: 'users.created',
@@ -148,6 +160,7 @@ mock.module('@libs/mailer/mailer', () => ({ sendMail }))
 mock.module('@libs/mailer/template/otp', () => ({
   otpEmailChangeTemplate: (otp: string) => `OTP:${otp}`,
 }))
+mock.module('@libs/sms/stringee', () => ({ sendSms }))
 
 beforeEach(() => {
   redisStore.clear()
@@ -361,6 +374,85 @@ describe('usersService', () => {
     ).rejects.toThrow('OTP not found or expired')
 
     expect(calls.findByEmail).toHaveLength(0)
+    expect(calls.update).toHaveLength(0)
+  })
+
+  test('requestPhoneChange stores pending phone and sends Stringee SMS', async () => {
+    const originalRandom = Math.random
+    Math.random = () => 0
+
+    try {
+      const result = await usersService.requestPhoneChange('42', '+84901234567')
+
+      expect(result).toEqual({ message: ERROR_MESSAGE.OTP_SENT_SMS })
+      expect(redisStore.get(CACHE_KEYS.auth.otpPhoneChange('42'))).toBe(
+        JSON.stringify({ otp: '100000', newPhone: '+84901234567' }),
+      )
+      expect(calls.sendSms).toEqual([
+        { to: '+84901234567', text: 'Ma OTP cua ban la 100000. Ma co hieu luc trong 10 phut.' },
+      ])
+    } finally {
+      Math.random = originalRandom
+    }
+  })
+
+  test('requestPhoneChange rejects when phone is already taken', async () => {
+    state.findByPhoneResult = {
+      id: 9,
+      email: 'taken@example.com',
+      name: 'Taken',
+      phone: '+84901234567',
+      createdAt: '2024-01-01T00:00:00.000Z',
+    }
+
+    await expect(
+      usersService.requestPhoneChange('42', '+84901234567'),
+    ).rejects.toThrow('Số điện thoại +84901234567 đã tồn tại')
+
+    expect(calls.sendSms).toHaveLength(0)
+  })
+
+  test('verifyPhoneChangeOtp updates phone and clears pending state on success', async () => {
+    const updatedUser: User = {
+      id: 42,
+      email: 'alice@example.com',
+      name: 'Alice',
+      phone: '+84901234567',
+      createdAt: '2024-01-01T00:00:00.000Z',
+    }
+    state.updateResult = updatedUser
+    redisStore.set(
+      CACHE_KEYS.auth.otpPhoneChange('42'),
+      JSON.stringify({ otp: '123456', newPhone: '+84901234567' }),
+    )
+
+    const result = await usersService.verifyPhoneChangeOtp('42', '123456')
+
+    expect(result).toEqual(updatedUser)
+    expect(calls.update).toEqual([{ rowId: 42, patch: { phone: '+84901234567' } }])
+    expect(redisStore.has(CACHE_KEYS.auth.otpPhoneChange('42'))).toBe(false)
+    expect(calls.redisDel).toContain(CACHE_KEYS.users.byId(42))
+    expect(calls.deleteByPattern).toEqual([CACHE_KEYS.users.paginatedPattern])
+  })
+
+  test('verifyPhoneChangeOtp rejects invalid OTP', async () => {
+    redisStore.set(
+      CACHE_KEYS.auth.otpPhoneChange('42'),
+      JSON.stringify({ otp: '123456', newPhone: '+84901234567' }),
+    )
+
+    await expect(
+      usersService.verifyPhoneChangeOtp('42', '000000'),
+    ).rejects.toThrow('OTP mismatch')
+
+    expect(calls.update).toHaveLength(0)
+  })
+
+  test('verifyPhoneChangeOtp rejects when there is no pending phone change', async () => {
+    await expect(
+      usersService.verifyPhoneChangeOtp('42', '123456'),
+    ).rejects.toThrow('OTP not found or expired')
+
     expect(calls.update).toHaveLength(0)
   })
 

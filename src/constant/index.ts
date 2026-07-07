@@ -28,4 +28,7 @@ export const ERROR_MESSAGE = {
   INVALID_STATE: 'Trạng thái không tồn tại',
   OTP_INVALID: 'Mã OTP không hợp lệ hoặc đã hết hạn',
   OTP_SENT: 'Mã OTP đã được gửi tới email mới',
+  OTP_SENT_SMS: 'Mã OTP đã được gửi tới số điện thoại mới',
+  PHONE_ALREADY_EXISTS: 'Số điện thoại này đã tồn tại',
+  SMS_SEND_FAILED: 'Gửi SMS thất bại',
 } as const;
